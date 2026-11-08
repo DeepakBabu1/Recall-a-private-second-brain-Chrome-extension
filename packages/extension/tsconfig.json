@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "jsx": "react-jsx", "types": ["chrome", "vite/client"] },
+  "include": ["src", "manifest.config.ts", "vite.config.ts"]
+}
