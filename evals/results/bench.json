@@ -1,0 +1,53 @@
+{
+  "rows": [
+    {
+      "chunks": 1000,
+      "buildMs": 340,
+      "buildMsPerChunk": 0.34,
+      "vectorMb": 1.5,
+      "bm25P50": 0.92,
+      "bm25P95": 3.13,
+      "vectorP50": 0.57,
+      "vectorP95": 0.97,
+      "hybridP50": 1.63,
+      "hybridP95": 3.79,
+      "filteredP50": 1.54,
+      "filteredP95": 3.76
+    },
+    {
+      "chunks": 5000,
+      "buildMs": 2317,
+      "buildMsPerChunk": 0.463,
+      "vectorMb": 7.7,
+      "bm25P50": 3.58,
+      "bm25P95": 8.55,
+      "vectorP50": 4.62,
+      "vectorP95": 5.77,
+      "hybridP50": 8.24,
+      "hybridP95": 13.27,
+      "filteredP50": 6.31,
+      "filteredP95": 11.05
+    },
+    {
+      "chunks": 10000,
+      "buildMs": 4229,
+      "buildMsPerChunk": 0.423,
+      "vectorMb": 15.4,
+      "bm25P50": 3.82,
+      "bm25P95": 11.54,
+      "vectorP50": 6.19,
+      "vectorP95": 11.27,
+      "hybridP50": 13.07,
+      "hybridP95": 23.51,
+      "filteredP50": 13.67,
+      "filteredP95": 23.2
+    }
+  ],
+  "perPage": {
+    "words": 1500,
+    "chunks": 4.2,
+    "chunkMs": 0.13,
+    "embedMsMean": 136,
+    "embedMsP95": 229
+  }
+}
