@@ -1,0 +1,30 @@
+{
+  "name": "recall",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "evals",
+    "e2e"
+  ],
+  "scripts": {
+    "build": "npm run build -w @recall/extension",
+    "dev": "npm run dev -w @recall/extension",
+    "test": "vitest run",
+    "typecheck": "tsc -b packages/core packages/extension evals",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "eval": "npm run eval -w @recall/evals",
+    "bench": "npm run bench -w @recall/evals"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^3.0.0"
+  }
+}

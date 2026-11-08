@@ -1,0 +1,8 @@
+node_modules
+dist
+evals/corpus
+evals/.cache
+evals/results
+packages/extension/public
+package-lock.json
+*.png
