@@ -70,27 +70,56 @@ export function SettingsTab() {
     setNote('Everything deleted.');
   };
 
-  const exportAll = async () => {
-    const [pages, conversations] = await Promise.all([
-      db.pages.toArray(),
-      db.conversations.toArray(),
-    ]);
-    const data = {
-      exportedAt: new Date().toISOString(),
-      // The API key is deliberately excluded. Embeddings are derived data and are excluded too.
-      settings: { capture: s.capture, llm: { provider: s.llm.provider, model: s.llm.model } },
-      pages,
-      conversations,
-    };
+  const download = (data: unknown, name: string) => {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
     );
     const a = document.createElement('a');
     a.href = url;
-    a.download = `recall-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const exportAll = async () => {
+    const [pages, conversations] = await Promise.all([
+      db.pages.toArray(),
+      db.conversations.toArray(),
+    ]);
+    download(
+      {
+        exportedAt: new Date().toISOString(),
+        // The API key is deliberately excluded. Embeddings are derived data and are excluded too.
+        settings: { capture: s.capture, llm: { provider: s.llm.provider, model: s.llm.model } },
+        pages,
+        conversations,
+      },
+      'recall-export',
+    );
     setNote(`Exported ${pages.length} pages.`);
+  };
+
+  /** Metadata only: no article text, no questions/answers. Input for the analytics pipeline. */
+  const exportMetadata = async () => {
+    const pages = await db.pages.toArray();
+    download(
+      {
+        exportedAt: new Date().toISOString(),
+        kind: 'metadata-only',
+        pages: pages.map((p) => ({
+          id: p.id,
+          url: p.url,
+          title: p.title,
+          domain: p.domain,
+          firstSeenAt: p.firstSeenAt,
+          lastSeenAt: p.lastSeenAt,
+          visitTimestamps: p.visitTimestamps,
+          wordCount: p.wordCount,
+        })),
+      },
+      'recall-metadata',
+    );
+    setNote(`Exported metadata for ${pages.length} pages (no text).`);
   };
 
   return (
@@ -182,6 +211,7 @@ export function SettingsTab() {
       <div className="row gap wrap">
         <button onClick={forgetCurrent}>Forget this site</button>
         <button onClick={exportAll}>Export JSON</button>
+        <button onClick={exportMetadata}>Export metadata only</button>
         <button
           onClick={() =>
             rpc({ target: 'background', type: 'reindex-all' }).then(() =>
@@ -213,7 +243,7 @@ export function SettingsTab() {
                 provider: e.target.value as ProviderId,
                 model:
                   e.target.value === 'groq'
-                    ? 'llama-3.3-70b-versatile'
+                    ? 'openai/gpt-oss-120b'
                     : e.target.value === 'openai'
                       ? 'gpt-4o-mini'
                       : s.llm.model,

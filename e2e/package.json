@@ -7,6 +7,7 @@
     "playwright": "^1.50.0"
   },
   "scripts": {
-    "e2e": "node run.mjs"
+    "e2e": "node run.mjs",
+    "e2e:live": "node live.mjs"
   }
 }

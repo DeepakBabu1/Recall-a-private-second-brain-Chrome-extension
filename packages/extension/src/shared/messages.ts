@@ -28,7 +28,8 @@ export type BackgroundRequest =
     }
   | { target: 'background'; type: 'extract-tab'; tabId: number }
   | { target: 'background'; type: 'index-status' }
-  | { target: 'background'; type: 'reindex-all' };
+  | { target: 'background'; type: 'reindex-all' }
+  | { target: 'background'; type: 'seed-demo'; pages: ExtractedPage[] };
 
 /** Messages the service worker forwards to the offscreen document. */
 export type OffscreenRequest =

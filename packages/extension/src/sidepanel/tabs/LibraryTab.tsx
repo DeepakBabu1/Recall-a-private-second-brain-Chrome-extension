@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Page } from '@recall/core';
 import { db } from '../../shared/db';
 import { rpc } from '../../shared/messages';
-import type { IndexStatus, SaveResult } from '../../shared/messages';
+import type { ExtractedPage, IndexStatus, SaveResult } from '../../shared/messages';
 import { useRefresh } from '../hooks';
 
 const fmt = (t: number) =>
@@ -45,6 +45,24 @@ export function LibraryTab() {
     }
   };
 
+  const loadDemo = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(chrome.runtime.getURL('demo-pages.json'));
+      const pages = (await res.json()) as ExtractedPage[];
+      const r = await rpc<{ added: number }>({ target: 'background', type: 'seed-demo', pages });
+      setMsg({
+        kind: 'ok',
+        text: `Loaded ${r.added} sample articles. They are being indexed locally now.`,
+      });
+    } catch (e) {
+      setMsg({ kind: 'err', text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (p: Page) => {
     await rpc({ target: 'background', type: 'delete-page', pageId: p.id });
   };
@@ -58,6 +76,9 @@ export function LibraryTab() {
     <section>
       <button className="primary wide" onClick={save} disabled={busy}>
         {busy ? 'Saving…' : 'Save this page'}
+      </button>
+      <button className="wide" onClick={loadDemo} disabled={busy}>
+        Load demo data (19 sample articles)
       </button>
       {msg && <p className={msg.kind === 'ok' ? 'notice ok' : 'notice err'}>{msg.text}</p>}
       <p className="muted small">
