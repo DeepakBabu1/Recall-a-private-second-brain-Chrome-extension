@@ -16,6 +16,7 @@ import {
   answerQuestion,
 } from '@recall/core';
 import type { LLMProvider, SearchMode } from '@recall/core';
+import { LLMError } from '@recall/core';
 import { JUDGE_PROMPT, buildJudgeInput, parseJudge } from './judge';
 import {
   EVALS_DIR,
@@ -217,12 +218,33 @@ async function main() {
 
 // ---------------------------------------------------------------------------------------------
 
+/** Eval-only: on a per-minute rate limit, wait out the window and retry instead of aborting the run. */
+function patient(inner: LLMProvider): LLMProvider {
+  return {
+    name: inner.name,
+    async chat(messages, opts) {
+      for (let i = 0; ; i++) {
+        try {
+          return await inner.chat(messages, opts);
+        } catch (e) {
+          const limited = e instanceof LLMError && (e.kind === 'rate_limit' || e.status === 413);
+          if (!limited || i >= 8) throw e;
+          await new Promise((r) => setTimeout(r, 65_000));
+        }
+      }
+    },
+  };
+}
+
 function pickProvider(): { provider: LLMProvider; label: string } | null {
   const groq = process.env.GROQ_API_KEY,
     openai = process.env.OPENAI_API_KEY;
   if (groq) {
-    const model = process.env.EVAL_MODEL ?? 'llama-3.3-70b-versatile';
-    return { provider: createGroqProvider(groq, model, { maxRetries: 6 }), label: `groq/${model}` };
+    const model = process.env.EVAL_MODEL ?? 'openai/gpt-oss-120b';
+    return {
+      provider: patient(createGroqProvider(groq, model, { maxRetries: 6 })),
+      label: `groq/${model}`,
+    };
   }
   if (openai) {
     const model = process.env.EVAL_MODEL ?? 'gpt-4o-mini';
@@ -265,7 +287,9 @@ async function evalAnswers(
     uq = unanswerable.slice(0, limit);
   const judgeProvider = process.env.JUDGE_MODEL
     ? process.env.GROQ_API_KEY
-      ? createGroqProvider(process.env.GROQ_API_KEY, process.env.JUDGE_MODEL, { maxRetries: 6 })
+      ? patient(
+          createGroqProvider(process.env.GROQ_API_KEY, process.env.JUDGE_MODEL, { maxRetries: 6 }),
+        )
       : createOpenAIProvider(process.env.OPENAI_API_KEY!, process.env.JUDGE_MODEL, {
           maxRetries: 6,
         })

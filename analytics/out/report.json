@@ -1,0 +1,77 @@
+{
+  "pages": 60,
+  "rejectedRows": 3,
+  "revisitedPages": 24,
+  "topDomains": [
+    {
+      "domain": "arxiv.org",
+      "pages": 10,
+      "words": 23310
+    },
+    {
+      "domain": "docs.python.org",
+      "pages": 10,
+      "words": 24357
+    },
+    {
+      "domain": "en.wikipedia.org",
+      "pages": 10,
+      "words": 27135
+    },
+    {
+      "domain": "github.com",
+      "pages": 10,
+      "words": 23997
+    },
+    {
+      "domain": "medium.com",
+      "pages": 10,
+      "words": 26253
+    }
+  ],
+  "totalWords": 148892,
+  "weeks": [
+    {
+      "newPages": 8,
+      "visits": 8,
+      "week": "2026-W01",
+      "wordsSaved": 17576
+    },
+    {
+      "newPages": 14,
+      "visits": 19,
+      "week": "2026-W02",
+      "wordsSaved": 33363
+    },
+    {
+      "newPages": 15,
+      "visits": 20,
+      "week": "2026-W03",
+      "wordsSaved": 32364
+    },
+    {
+      "newPages": 16,
+      "visits": 24,
+      "week": "2026-W04",
+      "wordsSaved": 47615
+    },
+    {
+      "newPages": 7,
+      "visits": 13,
+      "week": "2026-W05",
+      "wordsSaved": 17974
+    },
+    {
+      "newPages": 0,
+      "visits": 11,
+      "week": "2026-W06",
+      "wordsSaved": 0
+    },
+    {
+      "newPages": 0,
+      "visits": 2,
+      "week": "2026-W07",
+      "wordsSaved": 0
+    }
+  ]
+}

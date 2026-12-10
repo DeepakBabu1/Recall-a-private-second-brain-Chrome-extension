@@ -5,3 +5,4 @@ dist
 evals/results/*.tmp
 packages/extension/public/ort
 evals/.cache
+release

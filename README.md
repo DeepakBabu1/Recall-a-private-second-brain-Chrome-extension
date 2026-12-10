@@ -66,9 +66,13 @@ npm run build            # -> packages/extension/dist
 Then open `chrome://extensions`, enable **Developer mode**, **Load unpacked**, and choose
 `packages/extension/dist`. Click the toolbar icon to open the side panel.
 
+Full step-by-step install (Chrome/Edge/Brave), setup, troubleshooting and Web Store publishing: [docs/INSTALL.md](docs/INSTALL.md).
+
+0. **Quick demo:** open **Library → Load demo data (19 sample articles)** to try everything without browsing.
+   Presenting? See [docs/DEMO.md](docs/DEMO.md).
 1. **Library → Save this page** on any article (or turn on auto-capture in **Settings**; it is off by default).
    The first save downloads the ~23 MB embedding model once.
-2. **Settings → Language model**: pick Groq or OpenAI and paste your key (it stays in your browser), or choose
+2. **Settings → Language model**: pick Groq (default model `openai/gpt-oss-120b`) or OpenAI and paste your key (it stays in your browser), or choose
    _Custom_ and point at a local OpenAI-compatible server such as Ollama (`http://localhost:11434/v1`).
 3. **Ask** a question, or press **Weekly digest**.
 
@@ -78,6 +82,8 @@ Development: `npm run dev` (Vite + CRXJS hot reload; load `packages/extension/di
 npm test            # 70+ unit tests (core, evals dataset)
 npm run typecheck   # tsc for all packages (or: npm run lint)
 npm run build && npm run -w @recall/e2e e2e     # real-browser end-to-end test (needs network once for the model)
+npm run package     # build + zip to release/recall-vX.zip (Web Store upload)
+npm run e2e:live    # real-LLM demo run (needs GROQ_API_KEY in the environment)
 npm run eval        # reproduce the results table below
 npm run bench       # reproduce the benchmark table below
 ```
@@ -120,56 +126,65 @@ In-browser WASM embedding is slower than Node's native runtime; the search path 
 Reproduce with `npm run eval` (embeddings are cached under `evals/.cache`; the first run takes a few minutes).
 
 <!-- EVAL_RESULTS_START -->
-
-_Generated 2026-11-08 on 76 Wikipedia pages (1107 chunks), 75 answerable + 12 unanswerable questions. Embeddings: all-MiniLM-L6-v2 (q8)._
+_Generated 2026-12-09 on 76 Wikipedia pages (1107 chunks), 75 answerable + 12 unanswerable questions. Embeddings: all-MiniLM-L6-v2 (q8)._
 
 #### Retrieval (all answerable questions)
 
-| Retriever    | Page recall@5 | Page recall@10 | MRR   | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
-| ------------ | ------------- | -------------- | ----- | -------------- | --------------- | --------------------- |
-| BM25 only    | 97.3%         | 100.0%         | 0.874 | 93.3%          | 97.3%           | 1.09 / 3.75           |
-| Vector only  | 100.0%        | 100.0%         | 0.928 | 94.7%          | 98.7%           | 0.54 / 1.21           |
-| Hybrid (RRF) | 100.0%        | 100.0%         | 0.922 | 98.7%          | 98.7%           | 1.66 / 7.64           |
+| Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
+|---|---|---|---|---|---|---|
+| BM25 only | 97.3% | 100.0% | 0.874 | 93.3% | 97.3% | 1.41 / 4.24 |
+| Vector only | 100.0% | 100.0% | 0.928 | 94.7% | 98.7% | 0.64 / 1.07 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.922 | 98.7% | 98.7% | 2.19 / 9.33 |
 
 #### Retrieval — keyword questions (n=38)
 
-| Retriever    | Page recall@5 | Page recall@10 | MRR   | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
-| ------------ | ------------- | -------------- | ----- | -------------- | --------------- | --------------------- |
-| BM25 only    | 100.0%        | 100.0%         | 0.982 | 97.4%          | 100.0%          | 0.59 / 1.49           |
-| Vector only  | 100.0%        | 100.0%         | 1.000 | 100.0%         | 100.0%          | 0.52 / 0.84           |
-| Hybrid (RRF) | 100.0%        | 100.0%         | 0.987 | 100.0%         | 100.0%          | 1.01 / 2.27           |
+| Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
+|---|---|---|---|---|---|---|
+| BM25 only | 100.0% | 100.0% | 0.982 | 97.4% | 100.0% | 0.78 / 2.49 |
+| Vector only | 100.0% | 100.0% | 1.000 | 100.0% | 100.0% | 0.52 / 1.16 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.987 | 100.0% | 100.0% | 1.26 / 2.57 |
 
 #### Retrieval — paraphrase questions (n=37)
 
-| Retriever    | Page recall@5 | Page recall@10 | MRR   | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
-| ------------ | ------------- | -------------- | ----- | -------------- | --------------- | --------------------- |
-| BM25 only    | 94.6%         | 100.0%         | 0.762 | 89.2%          | 94.6%           | 1.05 / 2.41           |
-| Vector only  | 100.0%        | 100.0%         | 0.855 | 89.2%          | 97.3%           | 0.44 / 0.71           |
-| Hybrid (RRF) | 100.0%        | 100.0%         | 0.856 | 97.3%          | 97.3%           | 2.20 / 4.25           |
+| Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
+|---|---|---|---|---|---|---|
+| BM25 only | 94.6% | 100.0% | 0.762 | 89.2% | 94.6% | 4.64 / 18.4 |
+| Vector only | 100.0% | 100.0% | 0.855 | 89.2% | 97.3% | 1.58 / 17.2 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.856 | 97.3% | 97.3% | 11.9 / 30.6 |
 
-Query embedding cost (not included above): p50 2.51 ms, p95 8.93 ms (Node/onnxruntime-node).
+Query embedding cost (not included above): p50 2.97 ms, p95 8.21 ms (Node/onnxruntime-node).
 
 #### Ablation: RRF constant k (hybrid)
 
-| k   | Page recall@5 | MRR   | Evidence hit@5 |
-| --- | ------------- | ----- | -------------- |
-| 10  | 100.0%        | 0.922 | 98.7%          |
-| 30  | 100.0%        | 0.922 | 98.7%          |
-| 60  | 100.0%        | 0.922 | 98.7%          |
-| 100 | 100.0%        | 0.922 | 98.7%          |
-| 200 | 100.0%        | 0.922 | 98.7%          |
+| k | Page recall@5 | MRR | Evidence hit@5 |
+|---|---|---|---|
+| 10 | 100.0% | 0.922 | 98.7% |
+| 30 | 100.0% | 0.922 | 98.7% |
+| 60 | 100.0% | 0.922 | 98.7% |
+| 100 | 100.0% | 0.922 | 98.7% |
+| 200 | 100.0% | 0.922 | 98.7% |
 
 #### Ablation: chunk size (hybrid)
 
-| Target tokens | Chunks | Page recall@5 | MRR   | Evidence hit@5 |
-| ------------- | ------ | ------------- | ----- | -------------- |
-| 200           | 2612   | 98.7%         | 0.907 | 92.0%          |
-| 450           | 1107   | 100.0%        | 0.922 | 98.7%          |
-| 800           | 589    | 100.0%        | 0.927 | 98.7%          |
+| Target tokens | Chunks | Page recall@5 | MRR | Evidence hit@5 |
+|---|---|---|---|---|
+| 200 | 2612 | 98.7% | 0.907 | 92.0% |
+| 450 | 1107 | 100.0% | 0.922 | 98.7% |
+| 800 | 589 | 100.0% | 0.927 | 98.7% |
 
 #### Answers (single-shot RAG, hybrid top-6)
 
-_Not run: set `GROQ_API_KEY` or `OPENAI_API_KEY` and re-run `npm run eval`._
+Answer model: `groq/openai/gpt-oss-120b`; judge: `groq/openai/gpt-oss-120b`. Questions: 6 answerable, 6 unanswerable.
+
+| Metric | Value |
+|---|---|
+| Answered (not "not found") on answerable questions | 16.7% |
+| Answers citing an expected source page | 100.0% |
+| Citation accuracy (judge: claim supported by cited chunk) | 100.0% |
+| Correct "not found" on unanswerable questions | 100.0% |
+| Answered without support (unanswerable) | 0.0% |
+| End-to-end latency p50 / p95 (ms) | 16974 / 22643 |
+| Judge output unparseable | 0 |
 <!-- EVAL_RESULTS_END -->
 
 **How to read this honestly.**
@@ -205,9 +220,10 @@ your full history; your API key is never logged or exported. Details: [docs/PRIV
 
 ## What I'd do next
 
-- **Phase 7 (data engineering):** opt-in sync of _metadata only_ to a small backend and an Airflow DAG that builds a
-  weekly reading-analytics report (topics over time, top domains) — not started.
+- **Phase 7 (partly done):** Settings → _Export metadata only_ (no text, no questions) feeds [`analytics/`](analytics/):
+  a validated extract→transform→load pipeline with unit tests and an Airflow DAG (`analytics/dags/`). The DAG is
+  syntax-checked but has **not** been run under a real Airflow install, and there is no sync backend yet.
 - Build a second, messier eval corpus (near-duplicate topics, long-tail pages) and add a cross-encoder reranker ablation.
 - Chunk-level diffing so a one-word page edit doesn't re-embed the whole page; persist the BM25 index for faster cold start.
 - Anthropic provider adapter; streaming answers; `optional_host_permissions` per site; shrink the unpacked size (~41 MB, mostly WASM).
-- Record the demo GIF and prepare the Chrome Web Store listing.
+- Record a demo GIF and prepare the Chrome Web Store listing (the zip is built by `npm run package`).
