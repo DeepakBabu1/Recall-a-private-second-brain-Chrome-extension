@@ -118,8 +118,33 @@ export async function answerQuestion(
     };
   }
   const sources = buildSources(hits);
-  const res = await provider.chat(buildCitedMessages(question, sources), { signal: opts.signal });
-  return finalizeAnswer(res.content ?? '', sources);
+  const messages = buildCitedMessages(question, sources);
+  const res = await provider.chat(messages, { signal: opts.signal });
+  let raw = res.content ?? '';
+  // Some models answer from the sources but forget the [n] marks. Give them one chance to add them;
+  // the rule is unchanged (an answer with no valid citation is still replaced by "not found").
+  const draft = raw.trim();
+  if (
+    draft &&
+    !draft.startsWith(NOT_FOUND_TOKEN) &&
+    parseCitations(draft, sources).citations.length === 0
+  ) {
+    const retry = await provider.chat(
+      [
+        ...messages,
+        { role: 'assistant', content: draft },
+        {
+          role: 'user',
+          content:
+            'Your answer has no citations. Rewrite it using only the sources, with the source number in ' +
+            `square brackets right after each claim, like "... [1]". If the sources do not answer the question, reply exactly: ${NOT_FOUND_TOKEN}`,
+        },
+      ],
+      { signal: opts.signal },
+    );
+    raw = retry.content ?? '';
+  }
+  return finalizeAnswer(raw, sources);
 }
 
 export function finalizeAnswer(raw: string, sources: Source[]): GroundedAnswer {

@@ -16,7 +16,7 @@ export interface OpenAICompatibleConfig {
 }
 
 export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
-export const GROQ_DEFAULT_MODEL = 'llama-3.3-70b-versatile';
+export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
 export function createGroqProvider(
@@ -137,6 +137,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
           continue;
         }
         throw lastErr;
+      }
+      if (res.status === 413) {
+        throw new LLMError(
+          'bad_request',
+          "The request was too large for this model's per-minute token limit. Ask a narrower question, wait a minute, or use a model or plan with a higher limit.",
+          413,
+        );
       }
       throw new LLMError('bad_request', `Request rejected (${res.status}): ${detail}`, res.status);
     }

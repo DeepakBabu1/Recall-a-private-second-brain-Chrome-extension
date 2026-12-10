@@ -154,6 +154,16 @@ async function handle(
       }
     }
 
+    case 'seed-demo': {
+      // Bundled sample articles, saved through the normal ingest path (manual capture).
+      let added = 0;
+      for (const page of msg.pages) {
+        const r = await savePage(page, false, true);
+        if (r.ok && r.action !== 'revisit') added++;
+      }
+      return { added };
+    }
+
     case 'extract-tab': {
       const tab = await chrome.tabs.get(msg.tabId);
       const { capture } = await getSettings();

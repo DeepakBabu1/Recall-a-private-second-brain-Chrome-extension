@@ -3,6 +3,7 @@ import {
   LLMError,
   OpenAICompatibleProvider,
   answerQuestion,
+  compactToolContext,
   computeReadingStats,
   parseCitations,
   runAgent,
@@ -86,6 +87,30 @@ describe('runAgent', () => {
 
   it('turns an uncited answer into an honest not-found', async () => {
     const { provider } = scripted([say('Kafka is great.')]);
+    const r = await runAgent({ provider, env: env(), question: 'q' });
+    expect(r.notFound).toBe(true);
+    expect(r.citations).toEqual([]);
+  });
+
+  it('asks once for citations when a grounded answer forgot them', async () => {
+    const { provider, calls } = scripted([
+      call('search_history', { query: 'kafka' }),
+      say('Kafka supports exactly-once delivery.'),
+      say('Kafka supports exactly-once delivery [1].'),
+    ]);
+    const r = await runAgent({ provider, env: env(), question: 'q' });
+    expect(r.notFound).toBe(false);
+    expect(r.citations.map((c) => c.n)).toEqual([1]);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.hadTools).toBe(false);
+  });
+
+  it('still refuses when the repair attempt is also uncited', async () => {
+    const { provider } = scripted([
+      call('search_history', { query: 'kafka' }),
+      say('Kafka supports exactly-once delivery.'),
+      say('Still no marks.'),
+    ]);
     const r = await runAgent({ provider, env: env(), question: 'q' });
     expect(r.notFound).toBe(true);
     expect(r.citations).toEqual([]);
@@ -211,6 +236,27 @@ describe('answerQuestion (single-shot RAG)', () => {
     expect(a.sources).toHaveLength(1);
     expect(JSON.stringify(calls[0]!.messages)).toContain('txn text');
   });
+  it('asks once for citations when the first answer has none', async () => {
+    const { provider, calls } = scripted([
+      say('Uses transactions.'),
+      say('Uses transactions [1].'),
+    ]);
+    const a = await answerQuestion('q', async () => [hit('p1', 'Kafka', 'txn text')], provider);
+    expect(a.notFound).toBe(false);
+    expect(a.citations).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+  });
+  it('does not retry when the model says NOT_FOUND, and refuses if the retry is uncited', async () => {
+    const one = scripted([say('NOT_FOUND')]);
+    expect(
+      (await answerQuestion('q', async () => [hit('p1', 'K', 't')], one.provider)).notFound,
+    ).toBe(true);
+    expect(one.calls).toHaveLength(1);
+    const two = scripted([say('No marks.'), say('Still none.')]);
+    expect(
+      (await answerQuestion('q', async () => [hit('p1', 'K', 't')], two.provider)).notFound,
+    ).toBe(true);
+  });
   it('does not call the LLM when nothing is retrieved', async () => {
     const { provider, calls } = scripted([]);
     const a = await answerQuestion('q', async () => [], provider);
@@ -318,5 +364,26 @@ describe('OpenAICompatibleProvider', () => {
     await expect(p.chat([{ role: 'user', content: 'x' }])).rejects.toMatchObject({
       kind: 'network',
     });
+  });
+});
+
+describe('compactToolContext', () => {
+  it('shrinks the oldest tool results to citation headers once over budget', () => {
+    const big = (n: number) =>
+      `[${n}] "Title ${n}" — x.com, read 2026-01-01 (pageId: p${n})\n${'body '.repeat(400)}`;
+    const msgs: ChatMessage[] = [
+      { role: 'user', content: 'q' },
+      { role: 'tool', toolCallId: 'a', content: big(1) },
+      { role: 'tool', toolCallId: 'b', content: big(2) },
+    ];
+    compactToolContext(msgs, 2500);
+    expect(msgs[1]!.content).toContain('[1] "Title 1"');
+    expect(msgs[1]!.content).not.toContain('body body');
+    expect(msgs[2]!.content).toContain('body body'); // newest kept while under budget
+  });
+  it('leaves small contexts untouched', () => {
+    const msgs: ChatMessage[] = [{ role: 'tool', toolCallId: 'a', content: 'short' }];
+    compactToolContext(msgs);
+    expect(msgs[0]!.content).toBe('short');
   });
 });

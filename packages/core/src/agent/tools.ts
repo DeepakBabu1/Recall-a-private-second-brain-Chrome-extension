@@ -65,7 +65,7 @@ function str(args: Record<string, unknown>, key: string, required = false): stri
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
-export const READ_PAGE_MAX_CHARS = 12_000;
+export const READ_PAGE_MAX_CHARS = 6_000;
 
 export function computeReadingStats(pages: { title: string; domain: string }[]): {
   total: number;
@@ -121,11 +121,11 @@ export function createTools(env: AgentEnv, registry: CitationRegistry): AgentToo
         dateTo: parseDateArg(args.dateTo, true),
         domain: str(args, 'domain'),
       };
-      const hits = await env.search(query, filters, 6);
+      const hits = await env.search(query, filters, 5);
       if (!hits.length) return { output: 'No matching passages found.', summary: 'No results' };
       const out = hits.map((h) => {
         const n = registry.register({ pageId: h.pageId, url: h.url, title: h.title });
-        return `[${n}] "${h.title}" — ${h.domain}, read ${day(h.lastSeenAt)} (pageId: ${h.pageId})\n${h.text.slice(0, 1500)}`;
+        return `[${n}] "${h.title}" — ${h.domain}, read ${day(h.lastSeenAt)} (pageId: ${h.pageId})\n${h.text.slice(0, 1100)}`;
       });
       const pages = new Set(hits.map((h) => h.pageId)).size;
       return {

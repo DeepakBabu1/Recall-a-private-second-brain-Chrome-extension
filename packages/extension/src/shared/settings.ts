@@ -19,7 +19,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   capture: DEFAULT_CAPTURE_SETTINGS,
-  llm: { provider: 'groq', apiKey: '', model: 'llama-3.3-70b-versatile', baseUrl: '' },
+  llm: { provider: 'groq', apiKey: '', model: 'openai/gpt-oss-120b', baseUrl: '' },
 };
 
 const KEY = 'settings';
