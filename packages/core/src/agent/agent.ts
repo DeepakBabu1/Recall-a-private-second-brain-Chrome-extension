@@ -1,6 +1,6 @@
 import { LLMError } from '../llm/provider';
 import type { ChatMessage, LLMProvider } from '../llm/provider';
-import { NOT_FOUND_MESSAGE, NOT_FOUND_TOKEN, parseCitations } from '../rag';
+import { NOT_FOUND_MESSAGE, NOT_FOUND_TOKEN, normalizeCitationMarks, parseCitations } from '../rag';
 import type { AgentStep, Citation } from '../types';
 import { CitationRegistry, createTools } from './tools';
 import type { AgentEnv, AgentTool } from './tools';
@@ -186,7 +186,8 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
 
     // Some models answer correctly but forget the [n] marks after several tool calls. Give them one
     // chance to add citations; the grounding rule is unchanged (no valid citation => not found).
-    const draft = (finalText ?? '').trim();
+    finalText = normalizeCitationMarks(finalText ?? '');
+    const draft = finalText.trim();
     const known = registry.all();
     if (
       draft &&
@@ -209,7 +210,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
         ],
         { signal: opts.signal },
       );
-      finalText = res.content ?? '';
+      finalText = normalizeCitationMarks(res.content ?? '');
     }
   } catch (e) {
     const msg = e instanceof LLMError ? e.message : 'The agent failed unexpectedly.';

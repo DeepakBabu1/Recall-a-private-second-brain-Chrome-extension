@@ -63,6 +63,26 @@ export function buildCitedMessages(question: string, sources: Source[]): ChatMes
   ];
 }
 
+/**
+ * Some models cite in their own style, e.g. "【1†L1-L4】" or "[1, 4]". Rewrite those to plain "[n]"
+ * marks so one parser (and the UI) handles every provider.
+ */
+export function normalizeCitationMarks(text: string): string {
+  return text
+    .replace(/【\s*(\d{1,3})\s*(?:†[^】]*)?】/g, '[$1]')
+    .replace(/\[(\d{1,3})((?:\s*,\s*\d{1,3})+)\]/g, (_m, first: string, rest: string) =>
+      [
+        first,
+        ...rest
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ]
+        .map((n) => `[${n}]`)
+        .join(''),
+    );
+}
+
 export interface CitationParse {
   /** Citations that map to a real source, in order of first use. */
   citations: Citation[];
@@ -120,7 +140,7 @@ export async function answerQuestion(
   const sources = buildSources(hits);
   const messages = buildCitedMessages(question, sources);
   const res = await provider.chat(messages, { signal: opts.signal });
-  let raw = res.content ?? '';
+  let raw = normalizeCitationMarks(res.content ?? '');
   // Some models answer from the sources but forget the [n] marks. Give them one chance to add them;
   // the rule is unchanged (an answer with no valid citation is still replaced by "not found").
   const draft = raw.trim();
@@ -142,7 +162,7 @@ export async function answerQuestion(
       ],
       { signal: opts.signal },
     );
-    raw = retry.content ?? '';
+    raw = normalizeCitationMarks(retry.content ?? '');
   }
   return finalizeAnswer(raw, sources);
 }

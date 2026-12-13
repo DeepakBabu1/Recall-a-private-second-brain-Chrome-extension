@@ -5,6 +5,7 @@ import {
   answerQuestion,
   compactToolContext,
   computeReadingStats,
+  normalizeCitationMarks,
   parseCitations,
   runAgent,
 } from '../src';
@@ -385,5 +386,22 @@ describe('compactToolContext', () => {
     const msgs: ChatMessage[] = [{ role: 'tool', toolCallId: 'a', content: 'short' }];
     compactToolContext(msgs);
     expect(msgs[0]!.content).toBe('short');
+  });
+});
+
+describe('normalizeCitationMarks', () => {
+  it('rewrites provider-specific citation styles to [n]', () => {
+    expect(normalizeCitationMarks('A【1†L1-L4】 and B【4†L2】.')).toBe('A[1] and B[4].');
+    expect(normalizeCitationMarks('C [1, 4] D')).toBe('C [1][4] D');
+    expect(normalizeCitationMarks('plain [2] stays')).toBe('plain [2] stays');
+  });
+  it('lets an answer in the 【n†…】 style count as cited', async () => {
+    const { provider } = scripted([
+      call('search_history', { query: 'kafka' }),
+      say('Kafka supports exactly-once delivery【1†L1-L3】.'),
+    ]);
+    const r = await runAgent({ provider, env: env(), question: 'q' });
+    expect(r.notFound).toBe(false);
+    expect(r.text).toContain('[1]');
   });
 });

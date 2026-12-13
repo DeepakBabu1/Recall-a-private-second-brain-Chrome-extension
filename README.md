@@ -1,21 +1,42 @@
 # Recall — a private second brain for everything you read
 
-Recall is a Chrome extension that captures the readable content of the pages you read, indexes it
-**entirely inside your browser** (IndexedDB + a local embedding model, no server), and lets you ask
-questions in a side panel. A tool-calling agent searches your history, reads pages, checks open tabs
-and compares sources, and every claim in its answer carries a numbered **citation** back to the
-original page — or it honestly says it couldn't find the answer. An evaluation harness measures
-retrieval and answer quality with real numbers.
+**Recall is a Chrome extension that remembers what you read and answers questions about it — without your reading history ever leaving your browser.**
 
-> Built as a portfolio project spanning data engineering (ingestion, dedup, chunking, incremental
-> indexing, job queues, storage trade-offs, benchmarks) and AI engineering (hybrid RAG, embeddings,
-> citations, an agent loop, evaluation).
+It captures the readable text of pages you choose to keep, indexes it locally (IndexedDB + an in-browser embedding model, no server), and lets you ask questions in a side panel. A tool-calling agent searches your history, reads pages and compares sources. Every claim in its answer carries a numbered **citation** back to the original page — or it says _"I couldn't find this"_ instead of guessing. A reproducible evaluation harness measures retrieval and answer quality.
 
-|                                    Ask (agent + citations + trace)                                     |                                  Hybrid search                                   |                                   Library                                   |                                  Settings / privacy                                  |
-| :----------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------: | :-------------------------------------------------------------------------: | :----------------------------------------------------------------------------------: |
-| <img src="docs/screenshots/ask.png" width="200" alt="Ask tab with a cited answer and the agent trace"> | <img src="docs/screenshots/search.png" width="200" alt="Search with highlights"> | <img src="docs/screenshots/library.png" width="200" alt="Saved pages list"> | <img src="docs/screenshots/settings.png" width="200" alt="Privacy and LLM settings"> |
+|                                      Ask: cited answer + agent trace                                      |                                   Hybrid search                                   |                                     Library                                      |                                     Settings & privacy                                     |
+| :-------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------: | :------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: |
+| <img src="docs/screenshots/demo-ask-1.png" width="200" alt="Ask tab with a cited answer from real Groq"> | <img src="docs/screenshots/demo-search.png" width="200" alt="Hybrid search results"> | <img src="docs/screenshots/demo-library.png" width="200" alt="Saved pages list"> | <img src="docs/screenshots/demo-settings.png" width="200" alt="Privacy and LLM settings"> |
 
-_(Screenshots are produced by the end-to-end test against the real extension; a screen-recorded demo GIF is still to do.)_
+_Screenshots come from an automated run of the real extension in Chromium with a live Groq model ([`npm run e2e:live`](e2e/live.mjs))._
+
+## Why Recall?
+
+| The problem | What Recall does |
+| --- | --- |
+| You read something useful and can't find it weeks later. Browser history searches titles and URLs only. | Searches the **content** of what you read, by keywords and by meaning. |
+| Cloud "AI memory" tools want your whole reading history on their servers. | Everything is stored and searched **on your device**. Only the few passages relevant to a question go to the LLM you choose — or none, with a local model. |
+| AI answers can be confidently wrong. | Answers must cite sources; the **code** replaces uncited answers with "not found". |
+
+## Features
+
+- **Capture** — save a page with one click, or opt in to auto-capture after ~20 s of real reading. Readability extraction keeps the article and drops menus and ads.
+- **Clean data** — URL normalisation (tracking params stripped), content-hash dedup, visit history, re-index only when content changes.
+- **Hybrid search** — BM25 keyword + semantic vector search fused with Reciprocal Rank Fusion, with date/domain filters and highlighted snippets.
+- **Cited Q&A agent** — five tools (`search_history`, `read_page`, `list_open_tabs`, `read_open_tab` with per-read consent, `get_reading_stats`), a capped loop, a live trace, weekly digest, saved conversations.
+- **Privacy by design** — auto-capture off by default; incognito, banking, email, health, login and password-manager sites never captured; pause, forget a site, export, delete everything. See [docs/PRIVACY.md](docs/PRIVACY.md).
+- **Pluggable LLM** — Groq (default), OpenAI, or any OpenAI-compatible URL such as a local Ollama server.
+- **Measured** — a frozen 76-page corpus and 87 questions with machine-verified ground truth; BM25 vs vector vs hybrid, ablations and latency benchmarks.
+- **Analytics (Phase 7)** — metadata-only export feeding a tested Python pipeline and an Airflow DAG ([`analytics/`](analytics)).
+
+## Results
+
+Full tables, ablations and caveats are further down ([Benchmark](#benchmark-phase-3), [Evaluation](#evaluation-phase-6)).
+
+- **Retrieval (75 answerable questions, chunk-level evidence hit@5):** BM25 93.3% · vector 94.7% · **hybrid 98.7%**. On paraphrased questions: 89.2% · 89.2% · **97.3%**.
+- **Speed:** hybrid search over 10 000 chunks, p50 ≈ 13 ms / p95 ≈ 24 ms; embedding one page takes 0.14–0.65 s on-device.
+- **Grounding:** see the Answers table in the Evaluation section for the answer-level sample (small; treat it as a smoke test).
+- **Quality gates:** 80 unit tests, a mock-LLM browser E2E, a live-LLM browser run, strict TypeScript, ESLint.
 
 ## Architecture
 
@@ -40,64 +61,71 @@ _(Screenshots are produced by the end-to-end test against the real extension; a 
                                                              passages
 ```
 
-**Key design rule:** all logic (URL normalisation, dedup, chunking, hybrid search, privacy policy,
-RAG prompts, the agent loop) lives in [`packages/core`](packages/core) — pure TypeScript with no
-Chrome APIs. The extension is a thin shell around it, and the eval harness and unit tests import the
-very same code. Rationale for each choice: [docs/DECISIONS.md](docs/DECISIONS.md).
+1. The **content script** asks the service worker whether the page is allowed _before_ reading it, then extracts the article text.
+2. The **service worker** is a stateless router (Manifest V3 kills idle workers): it applies the privacy gate, dedups, writes to IndexedDB and enqueues a job.
+3. The **offscreen document** consumes the durable job queue: chunks the text, embeds it locally, and maintains the in-memory hybrid index. IndexedDB is the single source of truth; the index is a rebuildable cache.
+4. The **side panel** runs the agent. Only retrieved passages are sent to the LLM.
+
+**Key design rule:** all logic lives in [`packages/core`](packages/core) — pure TypeScript with no Chrome APIs — so the extension, unit tests and eval harness run the very same code. Rationale for every choice: [docs/DECISIONS.md](docs/DECISIONS.md) (18 ADRs).
+
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| Language & build | TypeScript (strict), Vite + CRXJS, npm workspaces |
+| Extension | Chrome Manifest V3, React, Mozilla Readability, Dexie (IndexedDB) |
+| Retrieval | Transformers.js (`all-MiniLM-L6-v2`, int8, 384-dim, ONNX/WASM), MiniSearch (BM25), Reciprocal Rank Fusion |
+| LLM | Provider interface; Groq `openai/gpt-oss-120b` (default), OpenAI, custom OpenAI-compatible URL |
+| Quality | Vitest, Playwright, ESLint, Prettier, tsx eval and benchmark harness |
+| Data engineering | Python (stdlib) analytics pipeline, Apache Airflow DAG |
 
 ```
 recall/
 ├── packages/core/        pure TS: chunker, dedup, privacy gate, hybrid search, RAG, agent, LLM providers
 ├── packages/extension/   MV3 extension: manifest, content script, service worker, offscreen doc, side panel
 ├── evals/                corpus (76 Wikipedia pages), 87 questions, eval + benchmark runners
-├── e2e/                  Playwright: loads the built extension into real Chromium
-└── docs/                 DECISIONS.md (ADRs), PRIVACY.md, screenshots
+├── e2e/                  Playwright: mock-LLM suite (run.mjs) and live-LLM demo run (live.mjs)
+├── analytics/            metadata-only reading analytics: pipeline, tests, Airflow DAG
+├── scripts/              packaging (zip for the Chrome Web Store)
+└── docs/                 INSTALL.md, DEMO.md, DECISIONS.md (ADRs), PRIVACY.md, screenshots
 ```
 
-## Setup
+## Quick start
 
-Requirements: Node 20+, Chrome/Chromium 116+.
+Requirements: Node 20+, Chrome/Edge/Brave 116+.
 
 ```bash
+git clone <this repository>
+cd recall
 npm install
 npm run build            # -> packages/extension/dist
 ```
 
-Then open `chrome://extensions`, enable **Developer mode**, **Load unpacked**, and choose
-`packages/extension/dist`. Click the toolbar icon to open the side panel.
+1. Open `chrome://extensions`, enable **Developer mode**, **Load unpacked**, choose `packages/extension/dist`, and pin Recall.
+2. Click the icon to open the side panel → **Settings → Language model** → choose Groq and paste your [API key](https://console.groq.com) (stored only in your browser). Or choose _Custom_ and point at a local server such as Ollama (`http://localhost:11434/v1`).
+3. **Library → Load demo data** indexes 19 sample articles (the first run downloads the 23 MB embedding model once).
+4. Open **Ask** and try: _"Which of my articles explain BM25 and word embeddings, and how do they differ?"_
 
-Full step-by-step install (Chrome/Edge/Brave), setup, troubleshooting and Web Store publishing: [docs/INSTALL.md](docs/INSTALL.md).
+Full guide with troubleshooting and Web Store publishing: [docs/INSTALL.md](docs/INSTALL.md). Presenting it? [docs/DEMO.md](docs/DEMO.md).
 
-0. **Quick demo:** open **Library → Load demo data (19 sample articles)** to try everything without browsing.
-   Presenting? See [docs/DEMO.md](docs/DEMO.md).
-1. **Library → Save this page** on any article (or turn on auto-capture in **Settings**; it is off by default).
-   The first save downloads the ~23 MB embedding model once.
-2. **Settings → Language model**: pick Groq (default model `openai/gpt-oss-120b`) or OpenAI and paste your key (it stays in your browser), or choose
-   _Custom_ and point at a local OpenAI-compatible server such as Ollama (`http://localhost:11434/v1`).
-3. **Ask** a question, or press **Weekly digest**.
+> **Rate limits:** a free Groq key allows 8 000 tokens per minute. One cited answer uses ~4–6k, so leave about a minute between questions.
 
-Development: `npm run dev` (Vite + CRXJS hot reload; load `packages/extension/dist` as above).
+## Commands
 
 ```bash
-npm test            # 70+ unit tests (core, evals dataset)
-npm run typecheck   # tsc for all packages (or: npm run lint)
-npm run build && npm run -w @recall/e2e e2e     # real-browser end-to-end test (needs network once for the model)
-npm run package     # build + zip to release/recall-vX.zip (Web Store upload)
-npm run e2e:live    # real-LLM demo run (needs GROQ_API_KEY in the environment)
-npm run eval        # reproduce the results table below
-npm run bench       # reproduce the benchmark table below
+npm test             # 80 unit tests (core logic, eval dataset integrity)
+npm run typecheck    # strict TypeScript across all packages
+npm run lint         # ESLint
+npm run build        # build the extension
+npm run package      # build + zip to release/ (Chrome Web Store upload)
+npm run e2e          # real-Chromium E2E with a mock LLM (needs network once for the model)
+npm run e2e:live     # same browser run with a REAL LLM: GROQ_API_KEY=... npm run e2e:live
+npm run eval         # reproduce the retrieval + answer tables below (answers need GROQ_API_KEY)
+npm run bench        # reproduce the latency benchmark below
+python -m unittest discover -s analytics/tests   # analytics pipeline tests
 ```
 
-## Features by phase
-
-| Phase | What's there                                                                                                                                                                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | Save page (Readability), URL normalisation + tracking-param stripping, content-hash dedup (revisits append timestamps; changed pages re-index), library list with delete                                                                                     |
-| 2     | Opt-in auto-capture after a dwell time on real article text; incognito/`chrome://`/default blocklist/sensitive-host rules; editable block- and allowlists; pause; _forget this site_; _delete everything_; JSON export — see [PRIVACY.md](docs/PRIVACY.md)   |
-| 3     | Paragraph-aware chunker (~450 tokens, ~50 overlap); persistent IndexedDB job queue consumed by an offscreen document (retries, crash recovery); local MiniLM embeddings; BM25 + vector + RRF hybrid search with date/domain filters and highlighted snippets |
-| 4     | `LLMProvider` interface (Groq/OpenAI/custom URL), local key storage, citation-required prompts, honest "not found"; **only retrieved passages are sent to the LLM**                                                                                          |
-| 5     | Tool-calling agent (`search_history`, `read_page`, `list_open_tabs`, `read_open_tab` with per-read consent, `get_reading_stats`), capped loop, live trace, weekly digest, saved/continuable conversations                                                    |
-| 6     | Frozen corpus + question set with machine-verified ground truth, retrieval metrics (BM25 vs vector vs hybrid), ablations, LLM-judge citation accuracy, latency                                                                                               |
+Development: `npm run dev` (Vite + CRXJS hot reload).
 
 ## Benchmark (Phase 3)
 
@@ -126,33 +154,33 @@ In-browser WASM embedding is slower than Node's native runtime; the search path 
 Reproduce with `npm run eval` (embeddings are cached under `evals/.cache`; the first run takes a few minutes).
 
 <!-- EVAL_RESULTS_START -->
-_Generated 2026-12-09 on 76 Wikipedia pages (1107 chunks), 75 answerable + 12 unanswerable questions. Embeddings: all-MiniLM-L6-v2 (q8)._
+_Generated 2026-12-10 on 76 Wikipedia pages (1107 chunks), 75 answerable + 12 unanswerable questions. Embeddings: all-MiniLM-L6-v2 (q8)._
 
 #### Retrieval (all answerable questions)
 
 | Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
 |---|---|---|---|---|---|---|
-| BM25 only | 97.3% | 100.0% | 0.874 | 93.3% | 97.3% | 1.41 / 4.24 |
-| Vector only | 100.0% | 100.0% | 0.928 | 94.7% | 98.7% | 0.64 / 1.07 |
-| Hybrid (RRF) | 100.0% | 100.0% | 0.922 | 98.7% | 98.7% | 2.19 / 9.33 |
+| BM25 only | 97.3% | 100.0% | 0.874 | 93.3% | 97.3% | 1.84 / 20.0 |
+| Vector only | 100.0% | 100.0% | 0.928 | 94.7% | 98.7% | 1.27 / 12.2 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.922 | 98.7% | 98.7% | 11.6 / 42.9 |
 
 #### Retrieval — keyword questions (n=38)
 
 | Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
 |---|---|---|---|---|---|---|
-| BM25 only | 100.0% | 100.0% | 0.982 | 97.4% | 100.0% | 0.78 / 2.49 |
-| Vector only | 100.0% | 100.0% | 1.000 | 100.0% | 100.0% | 0.52 / 1.16 |
-| Hybrid (RRF) | 100.0% | 100.0% | 0.987 | 100.0% | 100.0% | 1.26 / 2.57 |
+| BM25 only | 100.0% | 100.0% | 0.982 | 97.4% | 100.0% | 2.01 / 8.02 |
+| Vector only | 100.0% | 100.0% | 1.000 | 100.0% | 100.0% | 1.08 / 2.72 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.987 | 100.0% | 100.0% | 4.64 / 10.7 |
 
 #### Retrieval — paraphrase questions (n=37)
 
 | Retriever | Page recall@5 | Page recall@10 | MRR | Evidence hit@5 | Evidence hit@10 | Search p50 / p95 (ms) |
 |---|---|---|---|---|---|---|
-| BM25 only | 94.6% | 100.0% | 0.762 | 89.2% | 94.6% | 4.64 / 18.4 |
-| Vector only | 100.0% | 100.0% | 0.855 | 89.2% | 97.3% | 1.58 / 17.2 |
-| Hybrid (RRF) | 100.0% | 100.0% | 0.856 | 97.3% | 97.3% | 11.9 / 30.6 |
+| BM25 only | 94.6% | 100.0% | 0.762 | 89.2% | 94.6% | 8.31 / 19.7 |
+| Vector only | 100.0% | 100.0% | 0.855 | 89.2% | 97.3% | 1.75 / 5.03 |
+| Hybrid (RRF) | 100.0% | 100.0% | 0.856 | 97.3% | 97.3% | 10.7 / 18.4 |
 
-Query embedding cost (not included above): p50 2.97 ms, p95 8.21 ms (Node/onnxruntime-node).
+Query embedding cost (not included above): p50 3.47 ms, p95 16.3 ms (Node/onnxruntime-node).
 
 #### Ablation: RRF constant k (hybrid)
 
@@ -174,16 +202,16 @@ Query embedding cost (not included above): p50 2.97 ms, p95 8.21 ms (Node/onnxru
 
 #### Answers (single-shot RAG, hybrid top-6)
 
-Answer model: `groq/openai/gpt-oss-120b`; judge: `groq/openai/gpt-oss-120b`. Questions: 6 answerable, 6 unanswerable.
+Answer model: `groq/openai/gpt-oss-120b`; judge: `groq/openai/gpt-oss-120b`. Questions: 8 answerable, 8 unanswerable.
 
 | Metric | Value |
 |---|---|
-| Answered (not "not found") on answerable questions | 16.7% |
+| Answered (not "not found") on answerable questions | 50.0% |
 | Answers citing an expected source page | 100.0% |
 | Citation accuracy (judge: claim supported by cited chunk) | 100.0% |
 | Correct "not found" on unanswerable questions | 100.0% |
 | Answered without support (unanswerable) | 0.0% |
-| End-to-end latency p50 / p95 (ms) | 16974 / 22643 |
+| End-to-end latency p50 / p95 (ms) | 38610 / 50295774 |
 | Judge output unparseable | 0 |
 <!-- EVAL_RESULTS_END -->
 
@@ -211,19 +239,27 @@ your full history; your API key is never logged or exported. Details: [docs/PRIV
 
 ## Testing
 
-- **Unit tests (Vitest)** for the chunker, URL normalisation, dedup/ingest, RRF, vector + hybrid index (filters,
-  deletion, re-index), privacy gate, LLM provider (retry/rate limit/auth), RAG citation parsing, the agent loop
-  with a scripted mock LLM (tool cap, tool errors, bad arguments, hallucinated citations), eval metrics and dataset validity.
-- **End-to-end (Playwright)** loads the built extension into Chromium and verifies save → dedupe → local embedding →
-  semantic + keyword search → blocklist/`chrome://` refusal → dwell-time auto-capture → agent answer with citation and
-  trace (against a mock OpenAI-compatible server) → delete / forget-site / delete-everything.
+- **Unit tests (Vitest, 80)** — chunker, URL normalisation, dedup/ingest, RRF, vector + hybrid index (filters, deletion, re-index), privacy gate, LLM provider (retry, rate limit, auth, 413), RAG citation parsing and normalisation, the agent loop with a scripted mock LLM (tool cap, tool errors, bad arguments, hallucinated citations, citation repair, context compaction), eval metrics and dataset validity.
+- **End-to-end (Playwright)** — `e2e/run.mjs` loads the built extension into Chromium and verifies save → dedupe → local embedding → semantic + keyword search → blocklist/`chrome://` refusal → dwell-time auto-capture → cited agent answer (mock OpenAI-compatible server) → delete / forget-site / delete-everything. `e2e/live.mjs` repeats the flow with the bundled demo data and a real Groq model.
+- **Analytics (Python `unittest`)** — validation, weekly bucketing, idempotent output.
 
-## What I'd do next
+## Known limitations
 
-- **Phase 7 (partly done):** Settings → _Export metadata only_ (no text, no questions) feeds [`analytics/`](analytics/):
-  a validated extract→transform→load pipeline with unit tests and an Airflow DAG (`analytics/dags/`). The DAG is
-  syntax-checked but has **not** been run under a real Airflow install, and there is no sync backend yet.
-- Build a second, messier eval corpus (near-duplicate topics, long-tail pages) and add a cross-encoder reranker ablation.
-- Chunk-level diffing so a one-word page edit doesn't re-embed the whole page; persist the BM25 index for faster cold start.
-- Anthropic provider adapter; streaming answers; `optional_host_permissions` per site; shrink the unpacked size (~41 MB, mostly WASM).
-- Record a demo GIF and prepare the Chrome Web Store listing (the zip is built by `npm run package`).
+- The embedding model is English-centric, and the eval corpus is small and topically distinct, so page-level recall saturates; evidence hit@k and the paraphrase split are the informative numbers.
+- Answer-level metrics use a small sample (8 + 8 questions) and an LLM judge that shares a model with the answerer; treat them as a smoke test, not a benchmark. Live testing showed models vary in citation style (e.g. `【1†L1-L4】`); Recall normalises these, retries once when marks are missing, and otherwise refuses.
+- The panel shows model output as plain text (markdown tables appear as raw text).
+- Broad host permission (`http://*/*`, `https://*/*`) is needed to read pages you choose to save; the Web Store will flag it (see [ADR-018](docs/DECISIONS.md)).
+- The Airflow DAG is unit-tested at the logic level but has not been run under a real Airflow installation; there is no sync backend.
+- The unpacked extension is ~41 MB (an unused ~27 MB WASM variant can be dropped before store submission).
+
+## Roadmap
+
+- A second, messier eval corpus and a cross-encoder reranker ablation.
+- Chunk-level diffing (re-embed only what changed); persist the BM25 index for faster cold start.
+- Markdown rendering in the panel; streaming answers; an Anthropic provider adapter; per-site optional host permissions.
+- Run the Phase 7 DAG on real Airflow; opt-in metadata sync.
+- Demo GIF and Chrome Web Store listing.
+
+## Credits
+
+Evaluation corpus text is from Wikipedia under CC BY-SA 4.0 ([build script](evals/src/build-corpus.ts)). Built with Mozilla Readability, Dexie, MiniSearch, Transformers.js and the Xenova/all-MiniLM-L6-v2 model.
