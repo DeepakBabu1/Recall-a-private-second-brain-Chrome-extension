@@ -256,7 +256,7 @@ your full history; your API key is never logged or exported. Details: [docs/PRIV
 
 - A second, messier eval corpus and a cross-encoder reranker ablation.
 - Chunk-level diffing (re-embed only what changed); persist the BM25 index for faster cold start.
-- Markdown rendering in the panel; streaming answers; an Anthropic provider adapter; per-site optional host permissions.
+- Markdown rendering in the panel; streaming answers; additional LLM provider adapters; per-site optional host permissions.
 - Run the Phase 7 DAG on real Airflow; opt-in metadata sync.
 - Demo GIF and Chrome Web Store listing.
 

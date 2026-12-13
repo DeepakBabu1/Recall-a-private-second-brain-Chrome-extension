@@ -81,7 +81,7 @@ _same code_ that ships.
 ## ADR-012 — Pluggable LLM provider; OpenAI-compatible first
 
 **Decision.** `LLMProvider.chat(messages, {tools})` with an `OpenAICompatibleProvider` (Groq, OpenAI, or any custom base URL such as Ollama/LM Studio). Retries with backoff on 429/5xx/network honouring `Retry-After`; typed `LLMError` kinds (`auth`, `rate_limit`, …); the key never appears in errors.
-**Alternatives.** Vendor SDKs (bundle weight, MV3 friction); an Anthropic adapter is a small addition behind the same interface but is not implemented yet.
+**Alternatives.** Vendor SDKs (bundle weight, MV3 friction); further provider adapters are a small addition behind the same interface but are not implemented yet.
 
 ## ADR-013 — Grounding policy: no citation, no answer
 
