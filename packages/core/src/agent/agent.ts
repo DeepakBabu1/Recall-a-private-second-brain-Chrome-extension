@@ -1,5 +1,5 @@
 import { LLMError } from '../llm/provider';
-import type { ChatMessage, LLMProvider } from '../llm/provider';
+import type { ChatMessage, ChatResponse, LLMProvider } from '../llm/provider';
 import { NOT_FOUND_MESSAGE, NOT_FOUND_TOKEN, normalizeCitationMarks, parseCitations } from '../rag';
 import type { AgentStep, Citation } from '../types';
 import { CitationRegistry, createTools } from './tools';
@@ -37,6 +37,8 @@ Today is ${new Date(now).toISOString().slice(0, 10)}. You can make at most ${max
 How to work:
 - Use search_history to find passages. Rephrase and retry if results are weak. Use date/domain filters for time-based questions ("last month" => compute dates from today).
 - Prefer search_history (retry with other wording) over read_page; use read_page only when passages are clearly insufficient, and at most once or twice. Use get_reading_stats for digests or "how much did I read" questions.
+- If the user mentions a site or page by name ("the page I just saved", "the take you forward website"), do NOT guess a domain. Site names are spelled differently from hostnames. Call get_reading_stats for today/recent dates to see the real titles and domains, then read_page the matching one (or search by the topic words).
+- Do not repeat near-identical searches. If two searches return nothing useful, change strategy (get_reading_stats, then read_page) or give the NOT_FOUND answer.
 - list_open_tabs / read_open_tab are only for questions about what is open right now.
 - To compare sources, search for each side separately and cite both.
 - In every tool call, fill "reason" with one short sentence.
@@ -107,14 +109,47 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   let finalText: string | null = null;
   const maxIterations = maxToolCalls + 3;
 
+  /**
+   * Calls the model. When tools are withdrawn (budget spent) some models still try to call one, and
+   * providers such as Groq reject that with a 400 ("Tool choice is none, but model called a tool").
+   * Tell the model plainly to answer in text and retry once; if it still fails, fall back to "not found".
+   */
+  const ask = async (msgs: ChatMessage[], withTools: boolean): Promise<ChatResponse> => {
+    const callOpts = {
+      tools: withTools ? tools.map((t) => t.spec) : undefined,
+      signal: opts.signal,
+    };
+    try {
+      return await provider.chat(msgs, callOpts);
+    } catch (e) {
+      const strayToolCall =
+        !withTools &&
+        e instanceof LLMError &&
+        e.status === 400 &&
+        /called a tool|tool choice/i.test(e.message);
+      if (!strayToolCall) throw e;
+      try {
+        return await provider.chat(
+          [
+            ...msgs,
+            {
+              role: 'user',
+              content: `You can no longer call tools. Answer in plain text using only what the tools already returned, with [n] citations, or reply exactly: ${NOT_FOUND_TOKEN}`,
+            },
+          ],
+          { signal: opts.signal },
+        );
+      } catch {
+        return { content: NOT_FOUND_TOKEN, toolCalls: [] };
+      }
+    }
+  };
+
   try {
     for (let iter = 0; iter < maxIterations && finalText === null; iter++) {
       const canUseTools = used < maxToolCalls;
       compactToolContext(messages);
-      const res = await provider.chat(messages, {
-        tools: canUseTools ? tools.map((t) => t.spec) : undefined,
-        signal: opts.signal,
-      });
+      const res = await ask(messages, canUseTools);
 
       if (!res.toolCalls.length) {
         finalText = res.content ?? '';
@@ -171,7 +206,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     if (finalText === null) {
       // Iteration cap reached with the model still calling tools: force an answer without tools.
       budgetExhausted = true;
-      const res = await provider.chat(
+      const res = await ask(
         [
           ...messages,
           {
@@ -179,7 +214,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
             content: 'Give your final answer now using only what the tools returned.',
           },
         ],
-        { signal: opts.signal },
+        false,
       );
       finalText = res.content ?? '';
     }
@@ -196,7 +231,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
       parseCitations(draft, known).citations.length === 0
     ) {
       const list = known.map((k) => `[${k.n}] ${k.title}`).join('; ');
-      const res = await provider.chat(
+      const res = await ask(
         [
           ...messages,
           { role: 'assistant', content: draft },
@@ -208,7 +243,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
               `Sources: ${list}. If the sources do not support an answer, reply exactly: ${NOT_FOUND_TOKEN}`,
           },
         ],
-        { signal: opts.signal },
+        false,
       );
       finalText = normalizeCitationMarks(res.content ?? '');
     }

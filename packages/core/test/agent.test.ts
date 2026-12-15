@@ -5,6 +5,7 @@ import {
   answerQuestion,
   compactToolContext,
   computeReadingStats,
+  siteFilterMatches,
   normalizeCitationMarks,
   parseCitations,
   runAgent,
@@ -403,5 +404,90 @@ describe('normalizeCitationMarks', () => {
     const r = await runAgent({ provider, env: env(), question: 'q' });
     expect(r.notFound).toBe(false);
     expect(r.text).toContain('[1]');
+  });
+});
+
+describe('siteFilterMatches', () => {
+  it('keeps exact and subdomain matches', () => {
+    expect(siteFilterMatches('en.wikipedia.org', 'wikipedia.org')).toBe(true);
+    expect(siteFilterMatches('example.com', 'www.example.com')).toBe(true);
+    expect(siteFilterMatches('notexample.com', 'example.com')).toBe(false);
+  });
+  it('tolerates a misspelt site name (takeyouforward vs takeuforward)', () => {
+    expect(siteFilterMatches('takeuforward.org', 'takeyouforward.org')).toBe(true);
+    expect(siteFilterMatches('takeuforward.org', 'takeuforward')).toBe(true);
+  });
+  it('does not match unrelated sites', () => {
+    expect(siteFilterMatches('github.com', 'gitlab.com')).toBe(false);
+    expect(siteFilterMatches('bbc.com', 'cnn.com')).toBe(false);
+  });
+});
+
+describe('get_reading_stats for finding a just-saved page', () => {
+  it('lists the most recent pages first so the right title is visible', async () => {
+    const e = env({
+      pagesInRange: async () => [
+        { id: 'old', title: 'Old', domain: 'a.com', url: 'https://a.com', lastSeenAt: 1000 },
+        {
+          id: 'new',
+          title: 'Detect a loop in LL',
+          domain: 'takeuforward.org',
+          url: 'https://takeuforward.org/x',
+          lastSeenAt: 9000,
+        },
+      ],
+    });
+    const { provider, calls } = scripted([
+      call('get_reading_stats', { dateFrom: '2026-01-01', dateTo: '2026-12-31' }),
+      say('NOT_FOUND'),
+    ]);
+    await runAgent({
+      provider,
+      env: e,
+      question: 'what was the question on the site I just saved',
+    });
+    const toolMsg = calls[1]!.messages.find((m) => m.role === 'tool')!.content ?? '';
+    expect(toolMsg.indexOf('Detect a loop in LL')).toBeLessThan(toolMsg.indexOf('"Old"'));
+  });
+});
+
+describe('stray tool call after the tool budget is spent', () => {
+  it('nudges the model to answer in text instead of failing on a provider 400', async () => {
+    let n = 0;
+    const provider: LLMProvider = {
+      name: 'mock',
+      async chat(messages, o) {
+        n++;
+        if (n <= 2) return call('search_history', { query: 'x' + n });
+        // tools withdrawn: a real provider (Groq) rejects a tool call made without tools
+        const nudged = messages[messages.length - 1]!.content?.includes('no longer call tools');
+        if (!o?.tools && !nudged)
+          throw new LLMError(
+            'bad_request',
+            'Request rejected (400): Tool choice is none, but model called a tool',
+            400,
+          );
+        return say('Kafka supports exactly-once delivery [1].');
+      },
+    };
+    const r = await runAgent({ provider, env: env(), question: 'q', maxToolCalls: 2 });
+    expect(r.notFound).toBe(false);
+    expect(r.citations).toHaveLength(1);
+  });
+});
+
+describe('read_page identifiers', () => {
+  it('accepts a citation number as well as a pageId, and stats list real page ids', async () => {
+    const { provider, calls } = scripted([
+      call('get_reading_stats', { dateFrom: '2026-01-01', dateTo: '2026-12-31' }),
+      call('read_page', { pageId: '[1]' }),
+      say('Kafka text [1].'),
+    ]);
+    const r = await runAgent({ provider, env: env(), question: 'q' });
+    expect(r.notFound).toBe(false);
+    const statsOut = calls[1]!.messages.find((m) => m.role === 'tool')!.content ?? '';
+    expect(statsOut).toContain('(pageId: p1)');
+    const readOut = calls[2]!.messages.filter((m) => m.role === 'tool').pop()!.content ?? '';
+    expect(readOut).toContain('full text');
   });
 });

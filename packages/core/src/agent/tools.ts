@@ -108,7 +108,11 @@ export function createTools(env: AgentEnv, registry: CitationRegistry): AgentToo
             description: 'Optional YYYY-MM-DD lower bound on when the page was read.',
           },
           dateTo: { type: 'string', description: 'Optional YYYY-MM-DD upper bound.' },
-          domain: { type: 'string', description: 'Optional domain filter, e.g. "example.com".' },
+          domain: {
+            type: 'string',
+            description:
+              'Optional domain filter. Only use a domain you have SEEN in earlier tool results; never guess one.',
+          },
           reason: REASON,
         },
         required: ['query'],
@@ -143,14 +147,20 @@ export function createTools(env: AgentEnv, registry: CitationRegistry): AgentToo
       parameters: {
         type: 'object',
         properties: {
-          pageId: { type: 'string', description: 'pageId from a search_history result.' },
+          pageId: {
+            type: 'string',
+            description: 'The pageId shown in a search_history or get_reading_stats result.',
+          },
           reason: REASON,
         },
         required: ['pageId'],
       },
     },
     async run(args) {
-      const id = str(args, 'pageId', true)!;
+      let id = str(args, 'pageId', true)!;
+      // Models sometimes pass the citation number ("7" or "[7]") instead of the pageId; accept both.
+      const asNumber = /^\[?(\d{1,3})\]?$/.exec(id.trim());
+      if (asNumber) id = registry.byN(Number(asNumber[1]))?.pageId ?? id;
       const page = await env.getPage(id);
       if (!page) throw new Error(`No saved page with id "${id}".`);
       const n = registry.register({ pageId: page.id, url: page.url, title: page.title });
@@ -215,7 +225,7 @@ export function createTools(env: AgentEnv, registry: CitationRegistry): AgentToo
     spec: {
       name: 'get_reading_stats',
       description:
-        'Counts of pages read between two dates, by domain and by frequent title terms. Use for digests; follow up with search_history for details.',
+        'Lists the user\'s saved pages between two dates (most recent first) with titles and domains, plus counts by domain. Use it for digests AND to find a page the user just saved or visited ("the page I saved today", a site they name): look at the titles/domains, then read_page the right one.',
       parameters: {
         type: 'object',
         properties: {
@@ -233,9 +243,10 @@ export function createTools(env: AgentEnv, registry: CitationRegistry): AgentToo
         throw new Error('dateFrom and dateTo are required.');
       const pages = await env.pagesInRange(from, to);
       const s = computeReadingStats(pages);
-      const titles = pages.slice(0, 40).map((p) => {
+      const recentFirst = [...pages].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+      const titles = recentFirst.slice(0, 40).map((p) => {
         const n = registry.register({ pageId: p.id, url: p.url, title: p.title });
-        return `[${n}] "${p.title}" — ${p.domain}`;
+        return `[${n}] "${p.title}" — ${p.domain} (pageId: ${p.id})`;
       });
       const output =
         `Pages read: ${s.total}\n` +

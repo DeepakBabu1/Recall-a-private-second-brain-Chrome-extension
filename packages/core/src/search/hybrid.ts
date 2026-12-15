@@ -1,5 +1,6 @@
 import MiniSearch from 'minisearch';
 import { queryTerms } from '../text';
+import { siteFilterMatches } from '../url';
 import type { SearchFilters, SearchHit, SearchMode } from '../types';
 import { reciprocalRankFusion } from './rrf';
 import { VectorIndex } from './vector';
@@ -116,8 +117,7 @@ export class HybridIndex {
     if (!p) return false;
     if (!f) return true;
     if (f.domain) {
-      const d = f.domain.toLowerCase().replace(/^www\./, '');
-      if (p.domain !== d && !p.domain.endsWith('.' + d)) return false;
+      if (!siteFilterMatches(p.domain, f.domain)) return false;
     }
     if (f.dateFrom !== undefined || f.dateTo !== undefined) {
       const lo = f.dateFrom ?? -Infinity;

@@ -30,6 +30,45 @@ function isTrackingParam(name: string): boolean {
   return n.startsWith('utm_') || TRACKING_EXACT.has(n);
 }
 
+function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [
+    i,
+    ...new Array<number>(b.length).fill(0),
+  ]);
+  for (let j = 1; j <= b.length; j++) dp[0]![j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i]![j] = Math.min(
+        dp[i - 1]![j]! + 1,
+        dp[i]![j - 1]! + 1,
+        dp[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+  return dp[a.length]![b.length]!;
+}
+
+/**
+ * Does a page's domain satisfy a user/model-supplied domain filter? Exact and subdomain matches
+ * always count. Otherwise the site names are compared leniently, because people (and models) spell
+ * them differently from the real host ("take you forward" vs takeuforward.org).
+ */
+export function siteFilterMatches(pageDomain: string, filter: string): boolean {
+  const f = filter
+    .toLowerCase()
+    .trim()
+    .replace(/^www\./, '');
+  const d = pageDomain.toLowerCase();
+  if (!f) return true;
+  if (d === f || d.endsWith('.' + f)) return true;
+  const label = (host: string) => {
+    const parts = host.split('.');
+    return (parts.length > 1 ? parts[parts.length - 2]! : parts[0]!).replace(/[^a-z0-9]/g, '');
+  };
+  const a = label(f),
+    b = label(d);
+  if (a.length < 4 || b.length < 4) return false;
+  return editDistance(a, b) <= Math.max(1, Math.floor(Math.min(a.length, b.length) * 0.2));
+}
+
 export function isHttpUrl(raw: string): boolean {
   try {
     const u = new URL(raw);
