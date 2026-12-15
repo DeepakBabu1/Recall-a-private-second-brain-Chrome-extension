@@ -5,25 +5,10 @@ import { db } from '../../shared/db';
 import { getSettings } from '../../shared/settings';
 import { createAgentEnv, createProvider } from '../agentEnv';
 import { useRefresh } from '../hooks';
+import { Rich } from '../markdown';
 
 function Answer({ text, citations }: { text: string; citations?: Citation[] }) {
-  const byN = new Map((citations ?? []).map((c) => [c.n, c]));
-  const parts = text.split(/(\[\d{1,3}\])/g);
-  return (
-    <p className="answer">
-      {parts.map((p, i) => {
-        const m = /^\[(\d+)\]$/.exec(p);
-        const c = m ? byN.get(Number(m[1])) : undefined;
-        return c ? (
-          <a key={i} className="cite" href={c.url} target="_blank" rel="noreferrer" title={c.title}>
-            [{c.n}]
-          </a>
-        ) : (
-          <span key={i}>{p}</span>
-        );
-      })}
-    </p>
-  );
+  return <Rich text={text} citations={citations} />;
 }
 
 function Trace({ steps, live }: { steps: AgentStep[]; live?: boolean }) {

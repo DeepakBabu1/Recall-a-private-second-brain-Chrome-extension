@@ -246,7 +246,40 @@ mark {
 }
 .answer {
   margin: 0 0 6px;
-  white-space: pre-wrap;
+}
+.answer p {
+  margin: 0 0 8px;
+}
+.answer ul,
+.answer ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.answer li {
+  margin: 2px 0;
+}
+.answer code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.18);
+}
+.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  background: rgba(127, 127, 127, 0.15);
 }
 .cite {
   font-size: 12px;

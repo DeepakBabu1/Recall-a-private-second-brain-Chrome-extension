@@ -4,7 +4,7 @@ import type { Citation, SearchHit } from './types';
 export const NOT_FOUND_TOKEN = 'NOT_FOUND';
 
 export const NOT_FOUND_MESSAGE =
-  "I couldn't find this in your saved history. Try rephrasing, or save more pages on the topic.";
+  "I couldn't find this in your saved pages. Recall only knows the pages you've saved (Library → Save this page, or turn on auto-capture in Settings). It doesn't record your search queries or browsing history. Try rephrasing, or save more pages on the topic.";
 
 const SYSTEM_PROMPT = `You answer questions using ONLY the numbered sources provided from the user's personal reading history.
 

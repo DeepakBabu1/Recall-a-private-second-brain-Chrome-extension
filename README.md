@@ -247,7 +247,7 @@ your full history; your API key is never logged or exported. Details: [docs/PRIV
 
 - The embedding model is English-centric, and the eval corpus is small and topically distinct, so page-level recall saturates; evidence hit@k and the paraphrase split are the informative numbers.
 - Answer-level metrics use a small sample (8 + 8 questions) and an LLM judge that shares a model with the answerer; treat them as a smoke test, not a benchmark. The answer latency in that table includes waiting on Groq's free-tier rate limit, so it is not a speed benchmark. Live testing showed models vary in citation style (e.g. `【1†L1-L4】`); Recall normalises these, retries once when marks are missing, and otherwise refuses.
-- The panel shows model output as plain text (markdown tables appear as raw text).
+- Recall only knows pages you saved: it does not record search queries or browsing history, and script-heavy pages (e.g. video sites) may yield little text.
 - Broad host permission (`http://*/*`, `https://*/*`) is needed to read pages you choose to save; the Web Store will flag it (see [ADR-018](docs/DECISIONS.md)).
 - The Airflow DAG is unit-tested at the logic level but has not been run under a real Airflow installation; there is no sync backend.
 - The unpacked extension is ~41 MB (an unused ~27 MB WASM variant can be dropped before store submission).
@@ -256,7 +256,7 @@ your full history; your API key is never logged or exported. Details: [docs/PRIV
 
 - A second, messier eval corpus and a cross-encoder reranker ablation.
 - Chunk-level diffing (re-embed only what changed); persist the BM25 index for faster cold start.
-- Markdown rendering in the panel; streaming answers; additional LLM provider adapters; per-site optional host permissions.
+- Streaming answers; additional LLM provider adapters; per-site optional host permissions.
 - Run the Phase 7 DAG on real Airflow; opt-in metadata sync.
 - Demo GIF and Chrome Web Store listing.
 
